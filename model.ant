@@ -1,0 +1,39 @@
+model pathway
+	OFF1 -> ON1; ((k0p - k0m)*Z1 + k0m)*OFF1
+	ON1 -> OFF1; km * ON1
+	OFF2 -> ON2; ((k0p - k0m)*Z1 + k0m)*OFF2
+	ON2 -> OFF2; km * ON2
+	Z0 -> Z1; f*Z0
+	Z1 -> Z0; h*Z1
+	ON1 -> ON1 + RNA1; mu*ON1
+	ON2 -> ON2 + RNA2; mu*ON2
+	RNA1 -> EMPTY; RNA1
+	RNA2 -> EMPTY; RNA2
+	
+	k0p=0.23
+	k0m = 0.01
+	km = 0.51
+	f = 0.002777777777778
+	h = 0.000555555555555
+	mu = 0.005
+
+	substanceOnly species ON1
+	substanceOnly species ON2
+	substanceOnly species OFF1;
+	substanceOnly species OFF2;
+	substanceOnly species Z0;
+	substanceOnly species Z1;
+	substanceOnly species RNA1;
+	substanceOnly species RNA21;
+
+	ON1 = 1
+	ON2 = 1
+	OFF1 = 0
+	OFF2 = 0
+	Z0 = 1
+	Z1 = 0
+	RNA1 = 0
+	RNA2 = 0
+	EMPTY = 0
+
+end

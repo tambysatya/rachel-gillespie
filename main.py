@@ -1,12 +1,12 @@
 import tellurium as te
 
 
-def test(tmax, n_steps):
+def test(tmax):
     mdl = te.loadAntimonyModel("model.ant")
     mdl.setIntegrator("gillespie")
     mdl.integrator.variable_step_size=True
 
-    trajectory = mdl.simulate(0, tmax, n_steps)
+    trajectory = mdl.simulate(0, tmax)
 
     return trajectory
 

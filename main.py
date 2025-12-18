@@ -6,7 +6,7 @@ from tqdm import tqdm
 
 
 TMAX = 10*5*60*60
-dt = 0.1
+dt = 10
 n_cell = 500
 max_output_rows = 1e9
 
@@ -19,7 +19,7 @@ def simulate_1(tmax):
     trajectory = mdl.simulate(0, tmax)
 
     ts, rna1, rna2 = trajectory[:,0], trajectory[:,-2], trajectory[:,-3]
-    return trajectory, jnp.array(ts), jnp.array(rna1), jnp.array(rna2)
+    return jnp.array(ts), jnp.array(rna1), jnp.array(rna2)
 
 @jax.jit
 def evaluate_piecewise (ts, xs, ys):
@@ -28,15 +28,67 @@ def evaluate_piecewise (ts, xs, ys):
     return ys[idx]
 
 
-
-def main ():
-    rna1s, rna2s = [], []
-    ts = jnp.linspace(0,TMAX, int(TMAX/dt))
+def simulate_n(tmax, n_cell):
+    print (f"Simulating {n_cell} cells")
+    ts, rna1s, rna2s = [],[],[]
     for _ in tqdm(range(n_cell)):
-        _, times_rupture, rna1_rupture, rna2_rupture = simulate_1(TMAX)
-        rna1 = evaluate_piecewise(ts, times_rupture, rna1_rupture)
-        rna2 = evaluate_piecewise(ts, times_rupture, rna2_rupture)
-        rna1s.append(rna1)
-        rna2s.append(rna2)
+        times, rna1, rna2 = simulate_1(tmax)
+        ts.append(times), rna1s.append(rna1), rna2s.append(rna2)
+    return ts, rna1s, rna2s
+
+
+def add_padding (x, max_size, value):
+    ret = jnp.full(max_size, value)
+    return ret.at[:len(x)].set(x)
+
+def mk_chunks (mat, chunk_size):
+    max_size = len(mat)
+    ret = []
+    for start in range(0, max_size, chunk_size):
+        end = min(start+chunk_size, max_size)
+        ret.append(mat[start:end])
+    return jnp.stack(ret)
+
+
+def main (chunk_size):
+    rupt_times, rupt_rna1s, rupt_rna2s = simulate_n(TMAX, n_cell)
+    max_times_len = max ([t.size for t in rupt_times])
+    
+    #rna1s, rna2s = [], []
+    #ts = jnp.linspace(0,TMAX, int(TMAX/dt))
+    #print ("evaluating")
+    #for time, rna1, rna2 in tqdm(zip(rupt_times, rupt_rna1s, rupt_rna2s)):
+    #    rna1s.append(evaluate_piecewise(ts,time, rna1))
+    #    rna2s.append(evaluate_piecewise(ts,time, rna2))
+    
+
+    times, rna1s, rna2s = [],[],[]
+    print ("padding")
+    for time, rna1, rna2 in zip(rupt_times, rupt_rna1s, rupt_rna2s):
+        times.append(add_padding(time, max_times_len, jnp.inf))
+        rna1s.append(add_padding(rna1, max_times_len, jnp.nan))
+        rna2s.append(add_padding(rna2, max_times_len, jnp.nan))
+
+    times, rna1s, rna2s = jnp.stack(times), jnp.stack(rna1s), jnp.stack(rna2s)
+
+    evaluate_batched = jax.vmap(evaluate_piecewise, in_axes = (None, 0, 0))
+
+    ts = jnp.linspace(0,TMAX, int(TMAX/dt))
+
+    print ("evaluating")
+   # ret_rna1s, ret_rna2s = [], []
+   # times, rna1s, rna2s = mk_chunks(times, chunk_size), mk_chunks(rna1s, chunk_size), mk_chunks(rna2s, chunk_size)
+   # for t, rna1, rna2 in zip(times, rna1s, rna2s):
+   #     ret_rna1s.append(evaluate_batched(ts, t, rna1))
+   #     ret_rna2s.append(evaluate_batched(ts, t, rna2))
+   # return ret_rna1s, ret_rna2s
+
+
+
+    rna1s = evaluate_batched(ts, times, rna1s)
+    rna2s = evaluate_batched(ts, times, rna2s)
+#
     return rna1s, rna2s
+
+    
         

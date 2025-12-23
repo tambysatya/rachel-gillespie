@@ -10,6 +10,9 @@ dt = 10
 n_cell = 500
 max_output_rows = 1e9
 
+gpu = jax.devices('gpu')[0]
+cpu = jax.devices('cpu')[0]
+
 def simulate_1(params, tmax):
     mdl = te.loadAntimonyModel("model.ant")
     mdl.setIntegrator("gillespie")
@@ -22,7 +25,9 @@ def simulate_1(params, tmax):
     trajectory = mdl.simulate(0, tmax)
 
     ts, rna1, rna2 = trajectory[:,0], trajectory[:,-2], trajectory[:,-3]
-    return jnp.array(ts), jnp.array(rna1), jnp.array(rna2)
+    ts, rna1, rna2 =  jnp.array(ts, device=cpu), jnp.array(rna1, device=cpu), jnp.array(rna2, device=cpu)
+    return ts, rna1, rna2
+
 
 @jax.jit
 def evaluate_piecewise (ts, xs, ys):
@@ -53,6 +58,28 @@ def mk_chunks (mat, chunk_size):
     return jnp.stack(ret)
 
 
+
+@jax.jit
+def evaluate_list_piecewise (rupt_times, rupt_rna1s, rupt_rna2s):
+    ts = jnp.linspace(0,TMAX, int(TMAX/dt))
+    times, rna1s, rna2s = [],[],[]
+    print ("evaluating")
+    for t, rna1, rna2 in tqdm(zip(rupt_times, rupt_rna1s, rupt_rna2s)):
+        t_gpu = jax.device_put(t, device=gpu)
+        rna1_gpu = jax.device_put(rna1, device=gpu)
+        rna2_gpu = jax.device_put(rna2, device=gpu)
+        rna1_v = evaluate_piecewise(ts, t_gpu, rna1_gpu)
+        rna2_v = evaluate_piecewise(ts, t_gpu, rna2_gpu)
+
+        rna1s.append(rna1_v)
+        rna2s.append(rna2_v)
+
+
+    rna1s, rna2s = jnp.stack(rna1s), jnp.stack(rna2s)
+    return rna1s, rna2s
+
+
+
 def getSignal (params, n_cell=n_cell, tmax=TMAX):
     rupt_times, rupt_rna1s, rupt_rna2s = simulate_n(params, tmax, n_cell)
     max_times_len = max ([t.size for t in rupt_times])
@@ -64,21 +91,8 @@ def getSignal (params, n_cell=n_cell, tmax=TMAX):
     #    rna1s.append(evaluate_piecewise(ts,time, rna1))
     #    rna2s.append(evaluate_piecewise(ts,time, rna2))
     
+    rna1s, rna2s = evaluate_list_piecewise(rupt_times, rupt_rna1s, rupt_rna2s)
 
-    times, rna1s, rna2s = [],[],[]
-    print ("padding")
-    for time, rna1, rna2 in zip(rupt_times, rupt_rna1s, rupt_rna2s):
-        times.append(add_padding(time, max_times_len, jnp.inf))
-        rna1s.append(add_padding(rna1, max_times_len, jnp.nan))
-        rna2s.append(add_padding(rna2, max_times_len, jnp.nan))
-
-    times, rna1s, rna2s = jnp.stack(times), jnp.stack(rna1s), jnp.stack(rna2s)
-
-    evaluate_batched = jax.vmap(evaluate_piecewise, in_axes = (None, 0, 0))
-
-    ts = jnp.linspace(0,TMAX, int(TMAX/dt))
-
-    print ("evaluating")
    # ret_rna1s, ret_rna2s = [], []
    # times, rna1s, rna2s = mk_chunks(times, chunk_size), mk_chunks(rna1s, chunk_size), mk_chunks(rna2s, chunk_size)
    # for t, rna1, rna2 in zip(times, rna1s, rna2s):
@@ -86,10 +100,6 @@ def getSignal (params, n_cell=n_cell, tmax=TMAX):
    #     ret_rna2s.append(evaluate_batched(ts, t, rna2))
    # return ret_rna1s, ret_rna2s
 
-
-
-    rna1s = evaluate_batched(ts, times, rna1s)
-    rna2s = evaluate_batched(ts, times, rna2s)
 #
     return rna1s, rna2s
 
@@ -102,10 +112,10 @@ def readLine (l):
     tmax = 50*(1/f+1/h) 
     return params, tmax
 
-def main ():
+def main (n=0):
     with open("params.csv", "r") as file:
         for i,l in enumerate(file):
-            if i == 0:
+            if i == 0 or i < n:
                 continue
             print ("Processing row ", i)
             params, tmax = readLine(l)
@@ -130,6 +140,7 @@ def readFile ():
         return best_l
 
 
+@jax.jit
 def crossCorrelation(rna1, rna2):
     n = rna1.shape
     crosscorr = jnp.mean(

@@ -10,11 +10,14 @@ dt = 10
 n_cell = 500
 max_output_rows = 1e9
 
-def simulate_1(tmax):
+def simulate_1(params, tmax):
     mdl = te.loadAntimonyModel("model.ant")
     mdl.setIntegrator("gillespie")
     mdl.integrator.variable_step_size=True
     mdl.integrator.max_output_rows=max_output_rows
+
+    for k, v in params.items():
+        setattr(mdl, k, v)
 
     trajectory = mdl.simulate(0, tmax)
 
@@ -28,11 +31,11 @@ def evaluate_piecewise (ts, xs, ys):
     return ys[idx]
 
 
-def simulate_n(tmax, n_cell):
+def simulate_n(params, tmax, n_cell):
     print (f"Simulating {n_cell} cells")
     ts, rna1s, rna2s = [],[],[]
     for _ in tqdm(range(n_cell)):
-        times, rna1, rna2 = simulate_1(tmax)
+        times, rna1, rna2 = simulate_1(params, tmax)
         ts.append(times), rna1s.append(rna1), rna2s.append(rna2)
     return ts, rna1s, rna2s
 
@@ -50,8 +53,8 @@ def mk_chunks (mat, chunk_size):
     return jnp.stack(ret)
 
 
-def main (chunk_size):
-    rupt_times, rupt_rna1s, rupt_rna2s = simulate_n(TMAX, n_cell)
+def getSignal (params, n_cell=n_cell, tmax=TMAX):
+    rupt_times, rupt_rna1s, rupt_rna2s = simulate_n(params, tmax, n_cell)
     max_times_len = max ([t.size for t in rupt_times])
     
     #rna1s, rna2s = [], []
@@ -90,5 +93,51 @@ def main (chunk_size):
 #
     return rna1s, rna2s
 
-    
-        
+
+
+def readLine (l):
+    w = l.split(",")
+    k0p,k0m,km,f,h,kini,mu,Ce,Cmu,fph = [float(x) for x in w]
+    params = {"k0p":k0p, "k0m":k0m, "km":km, "f":f, "h":h, "kini":kini, "mu":mu}
+    tmax = 50*(1/f+1/h) 
+    return params, tmax
+
+def main ():
+    with open("params.csv", "r") as file:
+        for i,l in enumerate(file):
+            if i == 0:
+                continue
+            print ("Processing row ", i)
+            params, tmax = readLine(l)
+            rna1s, rna2s = getSignal (params, n_cell, tmax)
+            crosscorr = crossCorrelation(rna1s, rna2s)
+
+            jnp.save(f"results/{i}.npy", crosscorr)
+
+
+
+
+def readFile ():
+    with open("params.csv", "r") as file:
+        min_val, best_l = 100, 0
+        for i,l in enumerate(file):
+            if i == 0:
+                continue
+
+            val = float(l.split(",")[-1])
+            if val < min_val:
+                best_l = l
+        return best_l
+
+
+def crossCorrelation(rna1, rna2):
+    n = rna1.shape
+    crosscorr = jnp.mean(
+        jnp.fft.ifft(
+            jnp.conj(jnp.fft.fft(rna1, axis=1)) *
+            jnp.fft.fft(rna2, axis=1),
+            axis=1
+        ),
+        axis=0
+    ) / n[1]  
+    return crosscorr

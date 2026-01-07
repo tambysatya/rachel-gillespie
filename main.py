@@ -9,6 +9,7 @@ TMAX = 10*5*60*60
 dt = 10
 n_cell = 500
 max_output_rows = 1e9
+TRUNCATE_FROM=2000
 
 gpu = jax.devices('gpu')[0]
 cpu = jax.devices('cpu')[0]
@@ -120,6 +121,14 @@ def main (n=0):
             print ("Processing row ", i)
             params, tmax = readLine(l)
             rna1s, rna2s = getSignal (params, n_cell, tmax)
+
+            #Truncating
+            rna1s = rna1s[:,TRUNCATE_FROM:]
+            rna2s = rna2s[:,TRUNCATE_FROM:]
+
+            #Centering
+            rna1s = (rna1s.T - rna1s.mean(axis=1).T).T
+            rna2s = (rna2s.T - rna2s.mean(axis=1).T).T
             crosscorr = crossCorrelation(rna1s, rna2s)
 
             jnp.save(f"results/{i}.npy", crosscorr)
